@@ -1,18 +1,37 @@
+import { AccessControlDashboard } from "@/components/AccessControlDashboard";
 import RobotControRoom from "@/components/RobotRoom";
-import { Auth, getServerReturnUrl, getUserRobot } from "@/lib/serverq";
+import {
+  Auth,
+  getLatestAlerts,
+  getServerReturnUrl,
+  getUserRobot,
+} from "@/lib/serverq";
 import { redirect } from "next/navigation";
 
 export default async function Page({
   params,
 }: {
-  params: Promise<{ robotId: number }>;
+  params: Promise<{ robotId: string }>;
 }) {
-  const { robotId } = await params;
   const refree = await getServerReturnUrl();
-  if (typeof Number(robotId) !== "number") redirect(refree);
+  const { robotId: rowRobotId } = await params;
+  const robotId = Number(rowRobotId);
+  if (Number.isNaN(robotId)) redirect(refree);
+
   const session = await Auth();
   if (!session) return;
+
   const robot = await getUserRobot(session.user.id, robotId);
   if (!robot) redirect(refree);
+
+  const modelType = robot.modelRelation.modelType?.toLowerCase() ?? "";
+  const isAccessControl = modelType
+    .toLocaleLowerCase()
+    .includes("access control");
+
+  if (isAccessControl) {
+    return <AccessControlDashboard robot={robot} />;
+  }
+
   return <RobotControRoom intialRobot={robot} />;
 }

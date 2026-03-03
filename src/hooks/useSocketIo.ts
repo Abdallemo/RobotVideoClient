@@ -1,14 +1,17 @@
 "use client";
-import { io, Socket } from "socket.io-client";
-import { useEffect, useRef, useState } from "react";
 import { authClient } from "@/lib/auth-client";
-import { ClientToServerEvents, ServerToClientEvents } from "../../types/nexttoexpress";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { io, Socket } from "socket.io-client";
+import { ClientToServerEvents, ServerToClientEvents } from "../../types/types";
 
 export function useSocketIo() {
   const session = authClient.useSession().data;
-  const socketRef = useRef<Socket<ServerToClientEvents, ClientToServerEvents> | null>(null);
+  const socketRef = useRef<Socket<
+    ServerToClientEvents,
+    ClientToServerEvents
+  > | null>(null);
   const [isConnected, setIsConnected] = useState(false);
-
+  console.log("trying to connect :",process.env.NEXT_PUBLIC_EXPRESS_URL!)
   useEffect(() => {
     if (!session?.user?.id) {
       if (socketRef.current) {
@@ -19,18 +22,17 @@ export function useSocketIo() {
     }
 
     if (!socketRef.current) {
-      socketRef.current = io("http://localhost:4000", {
+      socketRef.current = io(process.env.NEXT_PUBLIC_EXPRESS_URL!, {
         auth: { userId: session.user.id },
       });
       console.log("Creating new socket connection.");
     }
 
     const socket = socketRef.current;
-    
 
     const onConnect = () => setIsConnected(true);
     const onDisconnect = () => setIsConnected(false);
-    
+
     socket.on("connect", onConnect);
     socket.on("disconnect", onDisconnect);
 
@@ -43,8 +45,7 @@ export function useSocketIo() {
         socketRef.current = null;
       }
     };
-    
-  }, [session]); 
+  }, [session]);
 
   function on<EventKey extends keyof ServerToClientEvents>(
     event: EventKey,
@@ -61,13 +62,15 @@ export function useSocketIo() {
     return () => socketRef.current?.off(event, callback as any);
   }
 
-  function emit<EventKey extends keyof ClientToServerEvents>(
-    event: EventKey,
-    ...args: Parameters<ClientToServerEvents[EventKey]>
-  ) {
-    socketRef.current?.emit(event, ...args);
-  }
-  
+  const emit = useCallback(
+    <EventKey extends keyof ClientToServerEvents>(
+      event: EventKey,
+      ...args: Parameters<ClientToServerEvents[EventKey]>
+    ) => {
+      socketRef.current?.emit(event, ...args);
+    },
+    []
+  );
 
-  return { socket: socketRef.current, on, emit, isConnected,off };
+  return { socket: socketRef.current, on, emit, isConnected, off };
 }

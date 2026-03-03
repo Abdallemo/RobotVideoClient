@@ -4,12 +4,12 @@ import express from "express";
 import http from "http";
 import { Server } from "socket.io";
 import db from "../drizzle/db";
+import { alertTable } from "../drizzle/schemas";
 import {
   AuthenticatedSocket,
   ClientToServerEvents,
   ServerToClientEvents,
-} from "../types/nexttoexpress";
-
+} from "../types/types";
 const app = express();
 const server = http.createServer(app);
 const io = new Server<ClientToServerEvents, ServerToClientEvents>(server, {
@@ -59,13 +59,13 @@ io.on("connection", (socket: AuthenticatedSocket) => {
     sockets.add(socket.id);
     userSockets.set(socket.userId, sockets);
     console.log(
-      `User ${socket.userId} connected. Total connections: ${sockets.size}`
+      `User ${socket.userId} connected. Total connections: ${sockets.size}`,
     );
   }
 
   if (socket.robot) {
     console.log(
-      `Robot ${socket.robot.serialNo} connected by user ${socket.userId}`
+      `Robot ${socket.robot.serialNo} connected by user ${socket.userId}`,
     );
   }
 
@@ -74,30 +74,56 @@ io.on("connection", (socket: AuthenticatedSocket) => {
   socket.on("robot:join", ({ serialNo }) => {
     if (socket.userId) {
       console.log(
-        `User ${socket.userId} is attempting to join robot room: ${serialNo}`
+        `User ${socket.userId} is attempting to join robot room: ${serialNo}`,
       );
       socket.rooms.forEach((room) => {
         if (room !== socket.id) socket.leave(room);
       });
       socket.join(serialNo);
+      socket.emit("robot:joined", true);
     } else {
       console.log("Socket is not a user, cannot join a robot room.");
+    }
+  });
+  socket.on("robot:videoMode", ({ serialNo, vidoeMode }) => {
+    if (socket.userId) {
+      console.log(` to robot ${serialNo} mode =${vidoeMode}`);
+      socket.to(serialNo).emit("robot:videoMode", vidoeMode);
     }
   });
 
   socket.on("robot:frame", (frame) => {
     if (socket.robot) {
-      // console.log("robot sending frames: ",socket.robot?.serialNo)
-      // console.log("camera recieaved \n",frame)
+      // console.log("robot sending frames: ", socket.robot?.serialNo);
+      // console.log("camera recieaved \n", frame);
       robotFrames.set(socket.robot.serialNo, frame);
       socket.broadcast.to(socket.robot.serialNo).emit("robot:stream", frame);
     }
   });
 
+  function foo() {}
+  socket.on("robot:alert", async ({ frame, mode }) => {
+    try {
+      // console.log(frame);
+      const imageBase64 = Buffer.from(frame).toString("base64");
+      const dataUri = `data:image/jpeg;base64,${imageBase64}`;
+      if (!mode) {
+        console.log("Invalid alert data received");
+        return;
+      }
+
+      await db.insert(alertTable).values({
+        imageUrl: dataUri,
+        domain: mode,
+      });
+    } catch (error) {
+      // console.error("failed to save, cause:", (error as Error).message);
+    }
+  });
+
   socket.on("robot:requestStream", ({ serialNo }) => {
-    console.log(" requested stream for robot ",serialNo);
     if (socket.userId) {
-      console.log("client requested stream");
+      // console.log(" requested stream for robot ", serialNo);
       const lastFrame = robotFrames.get(serialNo);
       if (lastFrame) {
         console.log("emmting last frame to :", serialNo);
@@ -118,9 +144,11 @@ io.on("connection", (socket: AuthenticatedSocket) => {
 
   socket.on("robot:controlMode", ({ RobotControlData, serialNo }) => {
     if (socket.userId) {
-      console.log(
-        `User ${socket.userId} sending mode ${JSON.stringify(RobotControlData)} to robot ${serialNo}`
-      );
+      // console.log(
+      //   `User ${socket.userId} sending mode ${JSON.stringify(
+      //     RobotControlData
+      //   )} to robot ${serialNo}`
+      // );
       socket.to(serialNo).emit("robot:controlMode", RobotControlData);
     }
   });
@@ -132,7 +160,7 @@ io.on("connection", (socket: AuthenticatedSocket) => {
       if (sockets.size === 0) {
         userSockets.delete(socket.userId);
         console.log(
-          `All connections for user ${socket.userId} have disconnected.`
+          `All connections for user ${socket.userId} have disconnected.`,
         );
       }
     }
